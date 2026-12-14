@@ -7,7 +7,6 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Paint
-import android.net.Uri
 import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
@@ -700,9 +699,8 @@ object VehicleWidget {
 
         // ---- 沉浸样式的底图 ----
         if (glass) {
-            val wallpaper = if (WidgetWallpaper.exists(context)) WidgetWallpaper.uri(context) else null
-            // 走 URI：桌面进程自己按原图分辨率解码，绕开 setImageViewBitmap 的 1MB 上限
-            if (wallpaper != null) applyImage(views, R.id.wg_bg, wallpaper) else
+            val wallpaper = WidgetWallpaper.widgetBitmap(context)
+            if (wallpaper != null) views.setImageViewBitmap(R.id.wg_bg, wallpaper) else
                 views.setImageViewResource(R.id.wg_bg, R.drawable.widget_d_fallback)
         }
 
@@ -1332,12 +1330,6 @@ object VehicleWidget {
         for (id in BAR_BOX_IDS) {
             runCatching { views.setViewPadding(id, 0, pad, 0, pad) }
         }
-    }
-
-    /** setImageViewUri 在部分桌面进程里会抛，兜住之后退回默认渐变，别整张卡变空白。 */
-    private fun applyImage(views: RemoteViews, viewId: Int, uri: Uri) {
-        val ok = runCatching { views.setImageViewUri(viewId, uri) }.isSuccess
-        if (!ok) views.setImageViewResource(viewId, R.drawable.widget_d_fallback)
     }
 
     /**

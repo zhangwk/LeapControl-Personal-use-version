@@ -87,11 +87,11 @@ android {
     defaultConfig {
         // 公开版用独立包名：两版可以同时装在一台手机上，各自的登录与数据互不干扰，
         // 也不会出现「装了公开版把完整版覆盖掉」的情况。
-        applicationId = if (personalEdition) "com.leapcontrol.personal" else "com.leapcontrol.app"
+        applicationId = if (personalEdition) "com.leapcontrol.personal.hardened" else "com.leapcontrol.app.hardened"
         minSdk = 26
         targetSdk = 35
         versionCode = 20702
-        versionName = "2.7.2"
+        versionName = "2.7.2-security.1"
         resourceConfigurations += setOf("zh", "zh-rCN")
         buildConfigField("String", "AMAP_WEB_KEY_ENCRYPTED", "\"\"")
         buildConfigField("String", "PGYER_API_KEY_ENCRYPTED", "\"\"")
@@ -104,7 +104,7 @@ android {
         buildConfigField(
             "String",
             "UPDATE_REPO",
-            "\"${if (personalEdition) "enjoyitxml/LeapControl-Personal-use-version" else "enjoyitxml/LeapControl"}\"",
+            "\"zhangwk/LeapControl-Personal-use-version\"",
         )
         // 桌面图标的默认 alias：公开版只留方向盘那一个（清单里用占位符写入 enabled）
         manifestPlaceholders["officialIconEnabled"] = (!personalEdition).toString()
@@ -116,18 +116,6 @@ android {
 
     buildTypes {
         release {
-            /**
-             * **必须用 debug keystore 签名**。
-             *
-             * 历史版本全部是 debug 签名的包（`assembleDebug` + 自带 debug keystore），
-             * 车友装的也是这些包。Android 只允许同签名覆盖安装，换签名会直接
-             * 「应用未安装 / INSTALL_FAILED_UPDATE_INCOMPATIBLE」，用户只能卸载重装，
-             * 而卸载会带走零记、行程、登录态这些本地数据 —— 绝对不能发生。
-             *
-             * 所以 release 变体在这里只承担「R8 + 资源压缩」的体积收益，
-             * 签名身份与 debug 完全一致。
-             */
-            signingConfig = signingConfigs.getByName("debug")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(

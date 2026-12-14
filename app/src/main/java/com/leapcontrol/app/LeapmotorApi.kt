@@ -245,10 +245,12 @@ class LeapmotorApi internal constructor(
             else -> null
         }
         val requestBody = bodyText?.toRequestBody(mediaType)
-        val request = Request.Builder().url(target.toString()).method(method, requestBody)
+        val trustedUrl = LeapmotorEndpoint.parse(target.toString())
+            ?: throw ApiException("拒绝使用非零跑 HTTPS 服务地址", stage = "vehicle_region")
+        val request = Request.Builder().url(trustedUrl).method(method, requestBody)
             .apply { headers.forEach { (k, v) -> header(k, v) } }
             .build()
-        val client = bluetoothPreflightHttpClient.get() ?: NetworkDebugController.httpClient()
+        val client = bluetoothPreflightHttpClient.get() ?: NetworkDebugController.apiClient()
         return client.newCall(request).execute().use { response ->
             VehicleListRawResponse(response.code, response.body?.string().orEmpty())
         }

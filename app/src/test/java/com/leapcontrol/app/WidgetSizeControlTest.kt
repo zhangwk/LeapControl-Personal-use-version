@@ -72,7 +72,7 @@ class WidgetSizeControlTest {
     fun `粗细走 setViewPadding、由信息区倍率推导`() {
         val body = widgetSrc.substring(
             widgetSrc.indexOf("private fun applyBarThickness"),
-            widgetSrc.indexOf("private fun applyImage"),
+            widgetSrc.indexOf("private fun applyRefreshPadding"),
         )
         assertTrue("粗细必须用 setViewPadding 实现", body.contains("setViewPadding"))
         assertTrue("不许用 setViewLayoutHeight（API 31 才有）", !body.contains("setViewLayoutHeight"))

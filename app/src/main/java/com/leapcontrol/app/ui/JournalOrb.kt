@@ -172,6 +172,10 @@ fun JournalOrb(
 
     fun startVoice() {
         if (showInput || voicePhase != OrbVoice.IDLE) return
+        if (runtime.baiduAsrKeys() == null) {
+            flash = "百度语音未启用，请先在设置里配置或直接打字"
+            return
+        }
         val granted = ContextCompat.checkSelfPermission(
             context,
             Manifest.permission.RECORD_AUDIO,

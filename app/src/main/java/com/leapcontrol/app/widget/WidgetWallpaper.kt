@@ -7,36 +7,16 @@ import android.net.Uri
 import java.io.File
 import java.io.FileOutputStream
 
-/**
- * 自定义背景图的落盘与对外暴露（只给沉浸样式用）。
- *
- * ## 为什么交给 ContentProvider，而不是直接塞位图
- * `RemoteViews.setImageViewBitmap` 走 Binder，事务上限 1MB —— 连同车模位图一起，
- * 背景最多只能给到 400px 宽，铺到 800+px 的卡片上必然发虚。
- * `setImageViewUri` 只是把 URI 交给桌面进程，由它按原图分辨率解码，没有体积上限。
- *
- * ## 为什么文件名带版本号
- * 桌面进程对同一个 URI 有解码缓存，URI 不变就不会重新读图。所以每存一次换一个文件名。
- *
- * ## 安全
- * 提供者是 exported 的（桌面进程要能读），因此只按「当前版本号」精确匹配文件名，
- * 不接受调用方传路径，杜绝 ../ 这类穿越。
- */
 object WidgetWallpaper {
-
-    const val MIME = "image/jpeg"
 
     private const val DIR = "widget"
     private const val PREFIX = "wall_"
-    private const val AUTHORITY_SUFFIX = ".widgetwall"
 
     /** 存盘宽度：比常见卡片（约 900px）宽，又不至于把设置页缩略图拖慢。 */
     private const val MAX_WIDTH = 1440
 
     private fun dir(context: Context): File =
         File(context.filesDir, DIR).apply { if (!exists()) mkdirs() }
-
-    fun authority(context: Context): String = context.packageName + AUTHORITY_SUFFIX
 
     /** 当前版本对应的文件；没有就是 null。 */
     fun file(context: Context): File? {
@@ -50,8 +30,19 @@ object WidgetWallpaper {
     fun exists(context: Context): Boolean =
         WidgetStyle.wallpaper(context) == WidgetStyle.WALLPAPER_CUSTOM && file(context) != null
 
-    fun uri(context: Context): Uri =
-        Uri.parse("content://${authority(context)}/wall/${WidgetStyle.revision(context)}")
+    fun widgetBitmap(context: Context): Bitmap? {
+        if (!exists(context)) return null
+        val path = file(context)?.absolutePath ?: return null
+        return runCatching {
+            val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(path, options)
+            val longestEdge = maxOf(options.outWidth, options.outHeight)
+            if (longestEdge <= 0) return null
+            var sampleSize = 1
+            while (longestEdge / sampleSize > 256) sampleSize *= 2
+            BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sampleSize })
+        }.getOrNull()
+    }
 
     /**
      * 保存背景并切到「自定义」。

@@ -44,6 +44,10 @@ class SessionStore(context: Context) {
      */
     fun loadSelectedCarType(): String = prefs.getString("carType", "") ?: ""
 
+    internal fun isCurrentVehicle(vin: String, generation: Long): Boolean = synchronized(SESSION_LOCK) {
+        vin == prefs.getString("vin", "") && generation == prefs.getLong(SESSION_GENERATION, 0L)
+    }
+
     fun load(): Session = synchronized(SESSION_LOCK) {
         val existingDeviceId = prefs.getString("deviceId", null)?.takeIf { it.isNotBlank() }
         val deviceId = existingDeviceId ?: Crypto.randomDeviceId().also {

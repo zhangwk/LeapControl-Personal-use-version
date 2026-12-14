@@ -46,7 +46,7 @@ class EditionTest {
         assertTrue("没生成 UPDATE_REPO 构建字段", buildGradle.contains("\"UPDATE_REPO\""))
         assertTrue(
             "公开版必须用独立包名，否则两个版本装在同一台手机上会互相覆盖",
-            buildGradle.contains("\"com.leapcontrol.personal\""),
+            buildGradle.contains("\"com.leapcontrol.personal.hardened\""),
         )
         // 默认（不传属性）仍必须是完整版：改错这里会让私有仓库发出去的包变成公开版
         assertTrue(

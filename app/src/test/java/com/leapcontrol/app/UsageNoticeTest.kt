@@ -20,8 +20,7 @@ import org.junit.Test
  *    尤其最后一句，只写「请勿外传」是请求，写上责任归属才是界线。
  * 3. **入口是被开关藏起来的，不是删掉的**：将来要恢复只需改常量，
  *    但如果有人悄悄把 [SHOW_EXTERNAL_ENTRIES] 翻回 true，这条测试会先拦住他。
- *    「检查更新」是例外 —— 它 2026-11-09 晚些时候已恢复启用（仓库转私有后配了只读令牌），
- *    这里断言的方向相反：常量必须为 true，且启动检测仍受它约束。
+ *    加固版关闭应用内更新，手动和自动检查均保留这道门禁。
  */
 class UsageNoticeTest {
 
@@ -69,10 +68,9 @@ class UsageNoticeTest {
     }
 
     @Test
-    fun `三个对外入口已隐藏，检查更新恢复启用`() {
+    fun `三个对外入口已隐藏，加固版关闭应用内更新`() {
         assertTrue("SHOW_EXTERNAL_ENTRIES 应为 false", !SHOW_EXTERNAL_ENTRIES)
-        // 2026-11-09 恢复：仓库转私有后配了只读令牌，检测与下载都有了着落
-        assertTrue("SHOW_UPDATE_CHECK 应为 true", SHOW_UPDATE_CHECK)
+        assertTrue("SHOW_UPDATE_CHECK 应为 false", !SHOW_UPDATE_CHECK)
 
         // 「我的」页两处：开源协议与致谢、意见反馈。
         // 2026-11-15 起前者对公开版是**必须显示**的（`|| PERSONAL_EDITION`），
@@ -101,7 +99,6 @@ class UsageNoticeTest {
         // 隐私条款页的关联入口
         assertTrue("隐私条款页的致谢入口没走开关", privacySrc.contains("if (SHOW_EXTERNAL_ENTRIES)"))
 
-        // 恢复之后这道门禁仍要留着：用户把「设置更新频率」选成「关闭」时靠它不联网
         assertTrue(
             "启动时的自动检测必须仍然受 SHOW_UPDATE_CHECK 约束",
             mainSrc.contains("if (!SHOW_UPDATE_CHECK) return@LaunchedEffect"),

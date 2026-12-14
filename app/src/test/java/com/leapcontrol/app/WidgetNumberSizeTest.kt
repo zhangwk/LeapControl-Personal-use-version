@@ -254,7 +254,7 @@ class WidgetNumberSizeTest {
     fun `字号一律走 dp 且续航的四处字共用同一个 numDp`() {
         val body = widgetSrc.substring(
             widgetSrc.indexOf("private fun applyTextScale"),
-            widgetSrc.indexOf("/** setImageViewUri"),
+            widgetSrc.indexOf("private fun applyRefreshPadding"),
         )
         // sp 会跟随系统字体再放大一次，把列宽顶爆 —— 正是这个 bug 的成因
         assertTrue("applyTextScale 里不许再用 SP", !body.contains("COMPLEX_UNIT_SP"))

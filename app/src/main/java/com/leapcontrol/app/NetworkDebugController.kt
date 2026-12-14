@@ -41,6 +41,8 @@ object NetworkDebugController {
         }
     }
 
+    fun apiClient(): OkHttpClient = httpClient().newBuilder().followRedirects(false).build()
+
     private fun rebuildClient() {
         synchronized(this) { client = buildClient() }
     }

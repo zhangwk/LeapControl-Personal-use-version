@@ -85,7 +85,6 @@ import com.leapcontrol.app.TrunkStateMapper
 import com.leapcontrol.app.UpdateCheckMode
 import com.leapcontrol.app.UpdateCheckPolicy
 import com.leapcontrol.app.UpdateCheckResult
-import com.leapcontrol.app.journal.BaiduAsr
 import com.leapcontrol.app.journal.ChargeCycle
 import com.leapcontrol.app.journal.ChargeSample
 import com.leapcontrol.app.journal.ChargeWatch
@@ -113,6 +112,7 @@ import com.leapcontrol.app.VehicleStatusMapper
 import com.leapcontrol.app.VehiclePowerTypeResolver
 import com.leapcontrol.app.toStatusPowerType
 import com.leapcontrol.app.VehicleSignals
+import com.leapcontrol.app.VehicleReminders
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import kotlinx.coroutines.CancellationException
@@ -827,23 +827,9 @@ class AppRuntime(context: Context) {
 
     // ---------------- 语音识别（百度短语音，REST） ----------------
 
-    /**
-     * 百度语音的 API Key + Secret Key。
-     *
-     * 任一项为空就返回 null —— 此时语音走设备自带的 `SpeechRecognizer`，
-     * 只是国产 ROM 上基本不可用，所以正常使用需要把这两项填上。
-     */
-    /**
-     * 百度语音凭据：用户自己填的优先，没填就用内置的。
-     *
-     * 内置之后语音记账开箱可用，不需要先到设置里配 Key；返回类型仍是可空的，
-     * 只是当前实现不会返回 null（保留类型是为了后续可能改成「不内置」的构建）。
-     */
-    fun baiduAsrKeys(): Pair<String, String> {
-        val api = sessionStore.loadBaiduAsrApiKey().orEmpty()
-            .ifBlank { BaiduAsr.BUILTIN_API_KEY }
-        val secret = sessionStore.loadBaiduAsrSecretKey().orEmpty()
-            .ifBlank { BaiduAsr.BUILTIN_SECRET_KEY }
+    fun baiduAsrKeys(): Pair<String, String>? {
+        val api = sessionStore.loadBaiduAsrApiKey()?.takeIf { it.isNotBlank() } ?: return null
+        val secret = sessionStore.loadBaiduAsrSecretKey()?.takeIf { it.isNotBlank() } ?: return null
         return api to secret
     }
 
@@ -1019,13 +1005,15 @@ class AppRuntime(context: Context) {
 
     // ---------------- 登录 ----------------
 
-    suspend fun sendSms(phone: String): Unit = withContext(Dispatchers.IO) {
+    suspend fun sendSms(phone: String, deviceFingerprintConsent: Boolean): Unit = withContext(Dispatchers.IO) {
+        require(deviceFingerprintConsent) { "获取验证码前需要同意设备指纹校验" }
         ShumeiSecurityManager.initialize(appContext)
         LeapmotorApi(session).sendSms(phone.trim())
     }
 
     /** 返回账号下全部车辆。 */
-    suspend fun login(phone: String, smsCode: String): List<Vehicle> = withContext(Dispatchers.IO) {
+    suspend fun login(phone: String, smsCode: String, deviceFingerprintConsent: Boolean): List<Vehicle> = withContext(Dispatchers.IO) {
+        require(deviceFingerprintConsent) { "登录前需要同意设备指纹校验" }
         ShumeiSecurityManager.initialize(appContext)
         val api = LeapmotorApi(session)
         api.loginWithSms(phone.trim(), smsCode.trim())
@@ -1047,7 +1035,8 @@ class AppRuntime(context: Context) {
     suspend fun selectVehicle(vehicle: Vehicle) {
         // 换车的判定要在改 selectedVin 之前：换了一辆就必须丢掉上一辆的停车位置，
         // 否则新车还没报坐标的那几帧，首页会把**另一辆车**停的地方画出来并导航过去
-        val switched = vehicle.vin != session.selectedVin
+        val previousVin = session.selectedVin
+        val switched = vehicle.vin != previousVin
         session.selectedVin = vehicle.vin
         session.selectedCarType = vehicle.carType
         session.selectedNickname = vehicle.nickname.ifEmpty { vehicle.officialNickname }
@@ -1056,6 +1045,10 @@ class AppRuntime(context: Context) {
         withContext(Dispatchers.IO) { sessionStore.save(session) }
         if (switched) {
             withContext(Dispatchers.IO) {
+                runCatching {
+                    VehicleReminders.reset(appContext, previousVin)
+                    VehicleReminders.sync(appContext, vehicle.vin, checkNow = true)
+                }
                 // 位置缓存 + 坐标锚点一起清。车位照片**不清**：那是用户自己拍的实物记录，
                 // 换车时删掉属于丢用户数据；照片卡本身写着「拍摄于 x 前」，看得出生效时间
                 VehicleLocationStore.clear(appContext)
@@ -1091,6 +1084,7 @@ class AppRuntime(context: Context) {
 
     suspend fun logout(): Unit = withContext(Dispatchers.IO) {
         sessionStore.clear()
+        runCatching { VehicleReminders.reset(appContext, session.selectedVin) }
         ControlFailure.clearSessionExpired(appContext)
         // 登出后不该再给别人看到上一辆车的车况/车模，清掉内存与磁盘快照
         _status.value = null
@@ -1145,6 +1139,7 @@ class AppRuntime(context: Context) {
      */
     suspend fun endExpiredSession(): Unit = withContext(Dispatchers.IO) {
         sessionStore.clear()
+        runCatching { VehicleReminders.reset(appContext, session.selectedVin) }
         ControlFailure.clearSessionExpired(appContext)
         _status.value = null
         _lastUpdated.value = 0L
@@ -1227,6 +1222,7 @@ class AppRuntime(context: Context) {
      * 否则界面会把「网络不通」也显示成「已是最新」，用户无从判断功能是否正常。
      */
     suspend fun checkForUpdate(): UpdateCheckResult = withContext(Dispatchers.IO) {
+        if (!SHOW_UPDATE_CHECK) return@withContext UpdateCheckResult.Failed
         // 私有仓库：带上只读令牌，否则 releases/latest 一律 404。
         // 令牌是构建期密文注入、运行时解混淆的（见 ObfuscatedSecrets.getGitHubToken）；
         // 万一解不出来（换机器构建时漏配），退回匿名请求，界面会显示「检测失败」而不是崩。
@@ -1269,6 +1265,7 @@ class AppRuntime(context: Context) {
         info: AppUpdateInfo,
         onProgress: (ApkUpdater.Progress) -> Unit = {},
     ): Result<File> = withContext(Dispatchers.IO) {
+        if (!SHOW_UPDATE_CHECK) return@withContext Result.failure(IllegalStateException("加固版不支持应用内更新"))
         val token = runCatching { ObfuscatedSecrets.getGitHubToken(appContext) }.getOrDefault("")
         runCatching { ApkUpdater.download(appContext, info, token, onProgress) }
     }
@@ -1279,10 +1276,10 @@ class AppRuntime(context: Context) {
      * 返回 false 有两种可能：文件不在了，或者系统还没允许本应用「安装未知应用」
      * （此时 [ApkUpdater.install] 已经跳到授权页，用户回来再点一次即可）。
      */
-    fun installUpdate(file: File): Boolean = ApkUpdater.install(appContext, file)
+    fun installUpdate(file: File): Boolean = SHOW_UPDATE_CHECK && ApkUpdater.install(appContext, file)
 
     /** 当前是否已获得「安装未知应用」授权。 */
-    fun canInstallUpdate(): Boolean = ApkUpdater.canInstall(appContext)
+    fun canInstallUpdate(): Boolean = SHOW_UPDATE_CHECK && ApkUpdater.canInstall(appContext)
 
     // ---------------- 车况快照（跨页面 / 跨 Tab 保持） ----------------
     //
@@ -1855,8 +1852,14 @@ class AppRuntime(context: Context) {
     // ---------------- 车况 ----------------
 
     suspend fun refreshStatus(): CarStatus = withContext(Dispatchers.IO) {
+        val vin = session.selectedVin
+        val carType = session.selectedCarType
+        val requestedAt = System.currentTimeMillis()
         val api = LeapmotorApi(session)
         val st: JSONObject = withNetworkRetry { api.getVehicleState() }
+        if (vin == session.selectedVin) runCatching {
+            VehicleReminders.observe(appContext, vin, session.generation, carType, st, requestedAt)
+        }
         // 刚下发的舒适件命令在保护窗口内盖住滞后的旧值（见 ComfortOptimistic）
         val status = mergeComfortOptimistic(buildStatus(st))
         cacheStatus(session.selectedVin, st)

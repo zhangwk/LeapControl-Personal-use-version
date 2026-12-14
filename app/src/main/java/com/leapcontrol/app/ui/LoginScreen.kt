@@ -24,6 +24,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -76,6 +77,7 @@ fun LoginScreen(
     var smsCode by remember { mutableStateOf("") }
     var countdown by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
+    var deviceFingerprintConsent by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
 
     // 桌面图标当前是哪一套，登录页的 LOGO 跟着它走
@@ -172,12 +174,12 @@ fun LoginScreen(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                     keyboardActions = KeyboardActions(
                         onDone = {
-                            if (phone.length == 11 && smsCode.length == 6 && !busy) {
+                            if (deviceFingerprintConsent && phone.length == 11 && smsCode.length == 6 && !busy) {
                                 scope.launch {
                                     busy = true
                                     message = null
                                     try {
-                                        runtime.login(phone, smsCode)
+                                        runtime.login(phone, smsCode, deviceFingerprintConsent)
                                         onLoginSuccess()
                                     } catch (e: Exception) {
                                         message = UserMessage.of(e, "登录没完成，请再试一次")
@@ -196,7 +198,7 @@ fun LoginScreen(
                             busy = true
                             message = null
                             try {
-                                runtime.sendSms(phone)
+                                runtime.sendSms(phone, deviceFingerprintConsent)
                                 countdown = 60
                                 message = "验证码已发送"
                             } catch (e: Exception) {
@@ -205,7 +207,7 @@ fun LoginScreen(
                             busy = false
                         }
                     },
-                    enabled = !busy && phone.length == 11 && countdown == 0,
+                    enabled = deviceFingerprintConsent && !busy && phone.length == 11 && countdown == 0,
                     shape = RoundedCornerShape(14.dp),
                     border = androidx.compose.foundation.BorderStroke(
                         1.dp,
@@ -227,6 +229,19 @@ fun LoginScreen(
             }
             Spacer(Modifier.height(14.dp))
 
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(
+                    checked = deviceFingerprintConsent,
+                    onCheckedChange = { deviceFingerprintConsent = it },
+                    enabled = !busy,
+                )
+                Text(
+                    "同意在获取验证码和登录时运行数美设备指纹组件。该组件可能向数美发送设备信息，生成的设备指纹用于零跑登录校验。",
+                    color = Color.White.copy(alpha = 0.82f),
+                    fontSize = 12.sp,
+                )
+            }
+
             // ---- 登录 ----
             Button(
                 onClick = {
@@ -234,7 +249,7 @@ fun LoginScreen(
                         busy = true
                         message = null
                         try {
-                            runtime.login(phone, smsCode)
+                            runtime.login(phone, smsCode, deviceFingerprintConsent)
                             onLoginSuccess()
                         } catch (e: Exception) {
                             message = UserMessage.of(e, "登录没完成，请再试一次")
@@ -242,7 +257,7 @@ fun LoginScreen(
                         busy = false
                     }
                 },
-                enabled = !busy && phone.length == 11 && smsCode.length == 6,
+                enabled = deviceFingerprintConsent && !busy && phone.length == 11 && smsCode.length == 6,
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = Color.White,

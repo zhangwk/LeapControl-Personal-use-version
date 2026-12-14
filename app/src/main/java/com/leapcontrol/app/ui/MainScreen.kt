@@ -52,6 +52,7 @@ import com.leapcontrol.app.AppUpdateInfo
 import com.leapcontrol.app.R
 import com.leapcontrol.app.SessionVerdict
 import com.leapcontrol.app.UpdateCheckResult
+import com.leapcontrol.app.VehicleReminders
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -115,17 +116,7 @@ private val HEADER_VEIL_STOPS = arrayOf(
  */
 internal const val SHOW_EXTERNAL_ENTRIES = false
 
-/**
- * 「检查更新」是否启用：控制「我的」页入口与启动后的自动检测弹窗。
- *
- * 2026-11-09 恢复启用。仓库已转为**私有**，检测与下载都要带一个只读令牌：
- * 令牌以密文打进包（`BuildConfig.GITHUB_TOKEN_ENCRYPTED`），运行时由
- * `ObfuscatedSecrets.getGitHubToken` 还原，只用于 Releases 查询与附件下载。
- *
- * 自动检测仍受「我的 → 检查更新 → 设置更新频率」约束（关闭 / 每次启动 / 7 / 14 / 30 天），
- * 用户选「关闭」时启动完全不联网。
- */
-internal const val SHOW_UPDATE_CHECK = true
+internal const val SHOW_UPDATE_CHECK = false
 
 /** 二级页路由：「我的」页 → 设置 / 个性化 / 玩法说明 / 关于（内嵌 免责声明、隐私条款）/ 车模外观 / 开源协议 */
 enum class SettingsPage {
@@ -155,6 +146,12 @@ fun MainScreen(
     runtime: AppRuntime,
     onLogout: () -> Unit,
 ) {
+    val reminderContext = LocalContext.current
+    val reminderRevision by VehicleReminders.revision.collectAsState()
+    val reminderVin = runtime.session.selectedVin
+    val unreadReminders = remember(reminderVin, reminderRevision) {
+        VehicleReminders.unread(reminderContext, reminderVin)
+    }
     var tab by remember { mutableIntStateOf(0) }
     // 零记总开关（设置 → 零记）。关掉后底部只剩「零控 / 我的」两格。
     val journalEnabled by runtime.journalEnabled
@@ -706,6 +703,18 @@ fun MainScreen(
                             onLogout()
                         }
                     },
+                )
+            }
+
+            if (resumed && unreadReminders.isNotEmpty() && !showUpdateDialog) {
+                val dismissReminders = {
+                    unreadReminders.keys.forEach { VehicleReminders.dismiss(reminderContext, reminderVin, it) }
+                }
+                AlertDialog(
+                    onDismissRequest = dismissReminders,
+                    title = { Text("车辆安全提醒") },
+                    text = { Text(unreadReminders.values.joinToString("\n\n")) },
+                    confirmButton = { TextButton(onClick = dismissReminders) { Text("知道了") } },
                 )
             }
 

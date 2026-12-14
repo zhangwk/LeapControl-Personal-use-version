@@ -22,6 +22,7 @@ gradle.properties.local
 *.p12
 *.pem
 *.key
+/.signing/
 
 # ===== IDE =====
 .idea/

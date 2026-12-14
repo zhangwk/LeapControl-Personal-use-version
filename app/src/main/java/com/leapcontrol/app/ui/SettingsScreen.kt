@@ -73,6 +73,7 @@ import com.leapcontrol.app.QuickSwitchLock
 import com.leapcontrol.app.QuickSwitchMode
 import com.leapcontrol.app.SessionStore
 import com.leapcontrol.app.SentryScheme
+import com.leapcontrol.app.VehicleReminders
 import com.leapcontrol.app.R
 import com.leapcontrol.app.tiles.QuickTiles
 import com.leapcontrol.app.widget.VehicleWidget
@@ -126,6 +127,10 @@ fun SettingsScreen(
     var showBackToTopMode by remember { mutableStateOf(false) }
     // 驻车拍照方案（手机拍照 / 车端照片）
     var showPhotoSource by remember { mutableStateOf(false) }
+    var showVehicleReminders by remember { mutableStateOf(false) }
+    val reminderVin = runtime.session.selectedVin
+    val reminderRevision by VehicleReminders.revision.collectAsState()
+    val reminderConfig = remember(reminderVin, reminderRevision) { VehicleReminders.config(context, reminderVin) }
     var message by remember { mutableStateOf<String?>(null) }
     var confirmGate by remember { mutableStateOf(runtime.biometricConfirmEnabled()) }
     // 哨兵模式方案：原厂（等车端回执）/ 副厂（后加装，状态存本机）
@@ -248,7 +253,7 @@ fun SettingsScreen(
         Spacer(Modifier.height(18.dp))
 
         // ---- 2. 控车与安全：下发指令前的两道闸，以及靠近解锁 ----
-        SettingsSection(title = "控车与安全", desc = "密码 · 确认 · 哨兵 · 蓝牙钥匙") {
+        SettingsSection(title = "控车与安全", desc = "密码 · 确认 · 驻车提醒 · 哨兵 · 蓝牙钥匙") {
             SettingsCard {
                 ClickRow(
                     title = "控车密码",
@@ -276,6 +281,15 @@ fun SettingsScreen(
                     },
                     iconRes = R.drawable.ic_qc_sentry,
                 ) { showSentryScheme = true }
+                if (reminderVin.isNotBlank()) {
+                    Spacer(Modifier.height(10.dp))
+                    ClickRow(
+                        title = "车辆安全提醒",
+                        desc = if (reminderConfig.enabled) "已开启 ${reminderConfig.delays.size} 项 · 点击调整"
+                        else "车窗未关 · 车门未关 · 忘锁车",
+                        iconRes = R.drawable.ic_phosphor_bell_ringing,
+                    ) { showVehicleReminders = true }
+                }
             }
 
             // 蓝牙钥匙在这一页**只留一个功能开关**（2026-11-15 用户定，对齐上游）：
@@ -507,7 +521,7 @@ fun SettingsScreen(
                         desc = if (runtime.hasCustomBaiduAsr()) {
                             "已使用你填的 Key，长按灵感球可直接说话"
                         } else {
-                            "已内置可用，长按灵感球直接说话；也可以填自己的 Key"
+                            "未启用；填写自己的 Key 后才能使用百度语音"
                         },
                         iconRes = R.drawable.ic_mic,
                     ) { showAsrKey = true }
@@ -662,6 +676,14 @@ fun SettingsScreen(
         }
         Spacer(Modifier.height(24.dp))
         Spacer(Modifier.navigationBarsPadding())
+    }
+
+    if (showVehicleReminders && reminderVin.isNotBlank()) {
+        VehicleReminderSettingsDialog(
+            initial = reminderConfig,
+            vin = reminderVin,
+            onDismiss = { showVehicleReminders = false },
+        )
     }
 
     // ---- 自定义车名 ----
@@ -946,8 +968,8 @@ fun SettingsScreen(
     // ---- 语音识别（百度短语音） ----
     if (showAsrKey) {
         val current = runtime.baiduAsrKeys()
-        var apiInput by remember { mutableStateOf(current.first) }
-        var secretInput by remember { mutableStateOf(current.second) }
+        var apiInput by remember { mutableStateOf(current?.first.orEmpty()) }
+        var secretInput by remember { mutableStateOf(current?.second.orEmpty()) }
         var checking by remember { mutableStateOf(false) }
         var failure by remember { mutableStateOf<String?>(null) }
         AlertDialog(
@@ -959,8 +981,7 @@ fun SettingsScreen(
                     Text(
                         // 每行控制在 22 个汉字以内（弹层正文宽约 272dp，12sp 放得下 22 个），
                         // 否则会被系统折成四行、把上面的教程挤下去
-                        "开箱可用：已内置百度语音凭据，不填也能说话。\n" +
-                            "想用自己的额度，就按下面 4 步申请后填进来。",
+                        "默认不使用百度语音。填写你自己的凭据后，使用该功能时录音会发送到百度识别。",
                         color = C.textSecondary,
                         fontSize = 12.sp,
                     )
@@ -1749,8 +1770,7 @@ fun AmapKeyDialog(runtime: AppRuntime, onDismiss: () -> Unit) {
             Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                 Text(
                     "地图底图不需要 Key：找车页、首页缩略图和行程轨迹都直连高德的公开瓦片，有坐标就画得出来。" +
-                        "这里要 Key 的是另外两件事 —— 把坐标翻译成中文地址（逆地理编码），" +
-                        "以及按关键字搜目的地。",
+                        "配置 Key 后，地址解析和路线规划会把相关坐标发送给高德，搜索目的地会发送关键词。",
                     color = C.textSecondary,
                     fontSize = 12.sp,
                     lineHeight = 17.sp,
@@ -1860,4 +1880,3 @@ fun installTimeText(context: Context): String = runCatching {
     java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.US)
         .format(java.util.Date(info.lastUpdateTime))
 }.getOrDefault("未知")
-
